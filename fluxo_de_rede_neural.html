@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Fluxo de rede neural</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Visualizador animado de duas redes neurais, uma codificadora e outra decodificadora, ligadas por vetores latentes. Mostra entradas, bias, camadas ocultas e saídas de cada rede, com partículas em conexões curvas em tempo real. Clique em um neurônio para inspecionar sua ativação.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=JetBrains+Mono:wght@400&display=swap">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #070b14;
+  --panel: #0c1322;
+  --fg: #e7edf7;
+  --muted: #8fa0b8;
+  --line: rgba(120, 160, 220, 0.18);
+  --cyan: #5ee0ff;
+  --amber: #ffb86b;
+  --magenta: #d86cff;
+}
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+body {
+  font: 13px/1.5 "Inter", system-ui, -apple-system, sans-serif;
+  padding-block: max(12px, env(safe-area-inset-top, 0px)) 16px;
+  padding-left: max(12px, env(safe-area-inset-left, 0px));
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
+  box-sizing: border-box;
+  overflow-x: hidden;
+}
+.wrap { max-width: 1100px; margin: 0 auto; display: grid; gap: 12px; }
+.panel { background: var(--panel); border: 0.5px solid var(--line); border-radius: 12px; }
+.stage { position: relative; height: clamp(340px, 56vh, 500px); }
+#c { display: block; width: 100%; height: 100%; cursor: pointer; }
+.hint {
+  position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+  padding: 6px 12px; border-radius: 999px; border: 0.5px solid var(--line);
+  background: rgba(7, 11, 20, 0.85); color: var(--muted); font-size: 12px; white-space: nowrap;
+  max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis;
+}
+.explain { padding: 16px; }
+.explain h2 { font-size: 12px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+.legend2 { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px 18px; }
+.legend2 li { display: grid; grid-template-columns: 14px 1fr; gap: 10px; align-items: start; color: var(--muted); }
+.legend2 b { color: var(--fg); font-weight: 500; }
+.legend2 i { display: block; width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; }
+.legend2 i.sq { border-radius: 2px; border: 1px dashed var(--muted); }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 720px) { .grid { grid-template-columns: 1fr; } .wide { grid-column: auto !important; } }
+.wide { grid-column: span 2; }
+.card { padding: 16px; }
+.card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.card h2 { font-size: 12px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 0; }
+.badge { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11px; color: var(--cyan); border: 0.5px solid rgba(94,224,255,0.4); border-radius: 999px; padding: 2px 8px; }
+.kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.kpi { background: var(--bg); border: 0.5px solid var(--line); border-radius: 10px; padding: 12px; }
+.kpi span { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.kpi b { display: block; font: 500 22px/1.2 "JetBrains Mono", ui-monospace, monospace; margin-top: 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; margin-bottom: 8px; font-family: "JetBrains Mono", ui-monospace, monospace; }
+.legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 6px; }
+canvas.chart { display: block; width: 100%; height: 170px; background: var(--bg); border-radius: 10px; border: 0.5px solid var(--line); }
+canvas.heat { display: block; width: 100%; height: 200px; background: var(--bg); border-radius: 10px; border: 0.5px solid var(--line); }
+@media (prefers-reduced-motion: reduce) { #c { cursor: default; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="panel stage">
+    <canvas id="c" role="img" aria-label="Duas redes neurais com entradas, bias, camadas ocultas e saídas identificadas. Partículas percorrem as conexões. Clique em um neurônio para inspecionar sua ativação."></canvas>
+    <div class="hint" id="hint">Passe o mouse ou clique em qualquer neurônio para inspecionar a ativação</div>
+  </section>
+
+  <section class="panel explain" aria-label="Legenda da rede">
+    <h2>O que cada parte representa</h2>
+    <ul class="legend2">
+      <li><i style="background:var(--cyan)"></i><span><b>Entradas (5):</b> neurônios da Rede 1 que recebem os dados de entrada.</span></li>
+      <li><i class="sq"></i><span><b>Bias (b):</b> termo fixo somado à entrada de cada neurônio das camadas seguintes. Aparece como quadrado com linhas tracejadas.</span></li>
+      <li><i style="background:var(--cyan)"></i><span><b>Camadas ocultas da Rede 1:</b> Oculta 1 (6 neurônios) e Oculta 2 (4 neurônios).</span></li>
+      <li><i style="background:var(--amber)"></i><span><b>Saída que vai para a outra rede:</b> o vetor latente, com 3 neurônios, sai da Rede 1 e entra na Rede 2 como sua entrada.</span></li>
+      <li><i style="background:var(--magenta)"></i><span><b>Camadas ocultas da Rede 2:</b> Oculta 1 (4 neurônios), Oculta 2 (6 neurônios) e Oculta 3 (5 neurônios).</span></li>
+      <li><i style="background:var(--magenta)"></i><span><b>Saídas finais (4):</b> neurônios de saída da Rede 2.</span></li>
+    </ul>
+  </section>
+
+  <div class="grid">
+    <section class="panel card">
+      <div class="card-head"><h2>Status do barramento</h2><span class="badge" id="fps">60 FPS</span></div>
+      <div class="kpis">
+        <div class="kpi"><span>Pulsos ativos</span><b id="kPulses" style="color:var(--cyan)">0</b></div>
+        <div class="kpi"><span>Total enviado</span><b id="kTotal" style="color:var(--magenta)">0</b></div>
+        <div class="kpi"><span>Ativação média R1</span><b id="kR1" style="color:var(--cyan)">0.00</b></div>
+        <div class="kpi"><span>Ativação média R2</span><b id="kR2" style="color:var(--magenta)">0.00</b></div>
+      </div>
+    </section>
+
+    <section class="panel card">
+      <div class="card-head"><h2>Telemetria ao vivo (ativação)</h2></div>
+      <div class="legend">
+        <span style="color:var(--cyan)"><i style="background:var(--cyan)"></i>Codificador (R1)</span>
+        <span style="color:var(--magenta)"><i style="background:var(--magenta)"></i>Decisor (R2)</span>
+        <span style="color:var(--amber)"><i style="background:var(--amber)"></i>Embeddings</span>
+      </div>
+      <canvas class="chart" id="tele" role="img" aria-label="Gráfico da ativação média do codificador, do decodificador e dos embeddings ao longo do tempo."></canvas>
+    </section>
+
+    <section class="panel card wide">
+      <div class="card-head"><h2>Matriz de ativação</h2><span class="badge">Heatmap 8×8</span></div>
+      <canvas class="heat" id="heat" role="img" aria-label="Mapa de calor com a ativação de cada neurônio, por camada."></canvas>
+    </section>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const SPEED = 1;
+const DENSITY = 45;
+const SIZES = [5, 6, 4, 3, 4, 6, 5, 4];
+const LATENT = 3;
+const RGB = { enc: '94,224,255', lat: '255,184,107', dec: '216,108,255' };
+const groupOf = L => (L < LATENT ? RGB.enc : L === LATENT ? RGB.lat : RGB.dec);
+const NAMES = ['Entradas', 'Oculta 1', 'Oculta 2', 'Latente', 'Oculta 1', 'Oculta 2', 'Oculta 3', 'Saídas'];
+const SUBS = ['Rede 1', 'Rede 1', 'Rede 1', 'Rede 1 → Rede 2', 'Rede 2', 'Rede 2', 'Rede 2', 'Rede 2'];
+const BIAS_Y = 46;
+const TOP = 76, BOTTOM = 40;
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+const weights = [];
+for (let L = 0; L < SIZES.length - 1; L++) {
+  const r = mulberry32(42 + L);
+  weights.push(Array.from({ length: SIZES[L] }, () => Array.from({ length: SIZES[L + 1] }, () => r() * 2 - 1)));
+}
+
+let nodes = [];
+let particles = [];
+let selected = null;
+let width = 0, height = 0;
+let spawnAcc = 0;
+let total = 0;
+let last = performance.now();
+let sampleTimer = 0;
+let frames = 0, fpsTimer = 0, fps = 60;
+const tele = { enc: [], dec: [], emb: [] };
+const TELE_MAX = 120;
+
+function curveCtrl(p0, p1) {
+  const dx = (p1.x - p0.x) * 0.5;
+  return { c1x: p0.x + dx, c2x: p1.x - dx };
+}
+
+function curvePoint(p0, p1, t) {
+  const { c1x, c2x } = curveCtrl(p0, p1);
+  const u = 1 - t;
+  const x = u * u * u * p0.x + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * p1.x;
+  const y = u * u * u * p0.y + 3 * u * u * t * p0.y + 3 * u * t * t * p1.y + t * t * t * p1.y;
+  return { x, y };
+}
+
+function sizeCanvas(c) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  c.width = Math.round(w * dpr);
+  c.height = Math.round(h * dpr);
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { g, w, h };
+}
+
+function layout() {
+  const s = sizeCanvas(canvas);
+  width = s.w; height = s.h;
+  const mx = Math.max(30, width * 0.06);
+  nodes = SIZES.map((n, L) => {
+    const x = mx + L * (width - 2 * mx) / (SIZES.length - 1);
+    return Array.from({ length: n }, (_, i) => ({
+      x,
+      y: TOP + (i + 1) * (height - TOP - BOTTOM) / (n + 1),
+      e: 0
+    }));
+  });
+}
+
+function randInt(n) { return Math.floor(Math.random() * n); }
+
+function spawn() {
+  particles.push({ L: 0, a: randInt(SIZES[0]), b: randInt(SIZES[1]), t: 0, v: 0.5 + Math.random() * 0.7 });
+}
+
+function update(dt) {
+  spawnAcc += DENSITY * 0.12 * dt;
+  while (spawnAcc >= 1) { spawn(); spawnAcc -= 1; }
+  particles = particles.filter(p => {
+    p.t += p.v * SPEED * dt;
+    if (p.t < 1) return true;
+    p.L += 1;
+    nodes[p.L][p.b].e = 1;
+    total++;
+    if (p.L === SIZES.length - 1) return false;
+    p.a = p.b;
+    p.b = randInt(SIZES[p.L + 1]);
+    p.t = 0;
+    return true;
+  });
+  nodes.forEach(layer => layer.forEach(n => { n.e *= Math.max(0, 1 - dt * 2.5); }));
+}
+
+function meanActivation(layers) {
+  let s = 0, n = 0;
+  layers.forEach(L => nodes[L].forEach(node => { s += node.e; n++; }));
+  return n ? s / n : 0;
+}
+
+function sampleTelemetry() {
+  tele.enc.push(meanActivation([0, 1, 2]));
+  tele.dec.push(meanActivation([4, 5, 6, 7]));
+  tele.emb.push(meanActivation([LATENT]));
+  ['enc', 'dec', 'emb'].forEach(k => { if (tele[k].length > TELE_MAX) tele[k].shift(); });
+}
+
+function isHighlighted(L, a, b) {
+  if (!selected) return false;
+  if (L === selected.L && a === selected.i) return true;
+  return L + 1 === selected.L && b === selected.i;
+}
+
+function drawColumnLabels() {
+  ctx.textAlign = 'center';
+  SIZES.forEach((_, L) => {
+    const x = nodes[L][0].x;
+    ctx.font = '500 11px Inter, system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(231,237,247,0.9)';
+    ctx.fillText(NAMES[L], x, 16);
+    ctx.font = '11px Inter, system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(143,160,184,0.9)';
+    ctx.fillText(SUBS[L], x, height - 12);
+  });
+  ctx.textAlign = 'start';
+}
+
+function drawBias() {
+  SIZES.forEach((_, L) => {
+    if (L === 0) return; // entradas não têm bias
+    const x = nodes[L][0].x;
+    // Conexões tracejadas do bias para cada neurônio da camada
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = 'rgba(143,160,184,0.45)';
+    ctx.lineWidth = 1;
+    nodes[L].forEach(n => {
+      ctx.beginPath();
+      ctx.moveTo(x, BIAS_Y + 7);
+      ctx.quadraticCurveTo(x - 18, (BIAS_Y + n.y) / 2, x, n.y - 8);
+      ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    // Nó bias
+    ctx.fillStyle = 'rgba(143,160,184,0.18)';
+    ctx.strokeStyle = 'rgba(143,160,184,0.8)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect ? ctx.roundRect(x - 7, BIAS_Y - 7, 14, 14, 3) : ctx.rect(x - 7, BIAS_Y - 7, 14, 14);
+    ctx.fill();
+    ctx.stroke();
+    ctx.font = '11px JetBrains Mono, ui-monospace, monospace';
+    ctx.fillStyle = 'rgba(143,160,184,0.95)';
+    ctx.textAlign = 'right';
+    ctx.fillText('b', x - 12, BIAS_Y + 4);
+    ctx.textAlign = 'start';
+  });
+}
+
+function drawNetwork() {
+  ctx.clearRect(0, 0, width, height);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  drawColumnLabels();
+  drawBias();
+
+  for (let L = 0; L < SIZES.length - 1; L++) {
+    for (let a = 0; a < SIZES[L]; a++) {
+      for (let b = 0; b < SIZES[L + 1]; b++) {
+        const p0 = nodes[L][a], p1 = nodes[L + 1][b];
+        const { c1x, c2x } = curveCtrl(p0, p1);
+        const hi = isHighlighted(L, a, b);
+        const w = Math.abs(weights[L][a][b]);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.bezierCurveTo(c1x, p0.y, c2x, p1.y, p1.x, p1.y);
+        if (hi) {
+          const pos = weights[L][a][b] >= 0;
+          ctx.strokeStyle = `rgba(${pos ? '231,237,247' : '255,130,110'},0.75)`;
+          ctx.lineWidth = 1.6;
+        } else {
+          ctx.strokeStyle = `rgba(${groupOf(L)},${(0.05 + 0.08 * w).toFixed(3)})`;
+          ctx.lineWidth = 1;
+        }
+        ctx.stroke();
+      }
+    }
+  }
+
+  particles.forEach(p => {
+    const p0 = nodes[p.L][p.a], p1 = nodes[p.L + 1][p.b];
+    const { x, y } = curvePoint(p0, p1, p.t);
+    ctx.beginPath();
+    ctx.arc(x, y, 2.4, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${groupOf(p.L)},0.95)`;
+    ctx.shadowColor = `rgba(${groupOf(p.L)},0.8)`;
+    ctx.shadowBlur = 8;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  });
+
+  nodes.forEach((layer, L) => layer.forEach((n, i) => {
+    const rgb = groupOf(L);
+    const glow = 0.35 + 0.6 * n.e;
+    ctx.beginPath();
+    ctx.arc(n.x, n.y, 7.5, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(${rgb},${(0.12 + 0.5 * n.e).toFixed(3)})`;
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = `rgba(${rgb},${glow.toFixed(3)})`;
+    if (n.e > 0.05) { ctx.shadowColor = `rgba(${rgb},0.9)`; ctx.shadowBlur = 14 * n.e; }
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    if (selected && selected.L === L && selected.i === i) {
+      ctx.beginPath();
+      ctx.arc(n.x, n.y, 12, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(231,237,247,0.9)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }));
+}
+
+function drawTelemetry() {
+  const { g, w, h } = sizeCanvas(document.getElementById('tele'));
+  g.clearRect(0, 0, w, h);
+  const pad = 8;
+  g.strokeStyle = 'rgba(120,160,220,0.12)';
+  g.lineWidth = 1;
+  for (let k = 0; k <= 4; k++) {
+    const y = pad + k * (h - 2 * pad) / 4;
+    g.beginPath(); g.moveTo(pad, y); g.lineTo(w - pad, y); g.stroke();
+  }
+  [['enc', RGB.enc], ['dec', RGB.dec], ['emb', RGB.lat]].forEach(([key, rgb]) => {
+    const data = tele[key];
+    if (data.length < 2) return;
+    g.beginPath();
+    data.forEach((v, k) => {
+      const x = pad + k * (w - 2 * pad) / (TELE_MAX - 1);
+      const y = h - pad - Math.min(1, v) * (h - 2 * pad);
+      k ? g.lineTo(x, y) : g.moveTo(x, y);
+    });
+    g.strokeStyle = `rgb(${rgb})`;
+    g.lineWidth = 1.6;
+    g.stroke();
+  });
+}
+
+function drawHeatmap() {
+  const { g, w, h } = sizeCanvas(document.getElementById('heat'));
+  g.clearRect(0, 0, w, h);
+  const pad = 10, gap = 4, cols = 8, rows = 8;
+  const cw = (w - 2 * pad - gap * (cols - 1)) / cols;
+  const ch = (h - 2 * pad - gap * (rows - 1)) / rows;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = pad + c * (cw + gap), y = pad + r * (ch + gap);
+      const node = nodes[r] && nodes[r][c];
+      g.beginPath();
+      g.roundRect ? g.roundRect(x, y, cw, ch, 4) : g.rect(x, y, cw, ch);
+      if (node) {
+        const v = Math.min(1, node.e);
+        g.fillStyle = `rgba(${groupOf(r)},${(0.08 + 0.9 * v).toFixed(3)})`;
+      } else {
+        g.fillStyle = 'rgba(120,160,220,0.04)';
+      }
+      g.fill();
+    }
+  }
+}
+
+function updateStatsText() {
+  document.getElementById('kPulses').textContent = particles.length;
+  document.getElementById('kTotal').textContent = total;
+  document.getElementById('kR1').textContent = meanActivation([0, 1, 2]).toFixed(2);
+  document.getElementById('kR2').textContent = meanActivation([4, 5, 6, 7]).toFixed(2);
+  document.getElementById('fps').textContent = fps + ' FPS';
+}
+
+function updateHint() {
+  const el = document.getElementById('hint');
+  if (!selected) {
+    el.textContent = 'Passe o mouse ou clique em qualquer neurônio para inspecionar a ativação';
+    return;
+  }
+  const { L, i } = selected;
+  const n = nodes[L][i];
+  el.textContent = `${NAMES[L]} (${SUBS[L]}), neurônio ${i + 1} · ativação ${n.e.toFixed(2)}`;
+}
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  drawNetwork();
+
+  sampleTimer += dt;
+  if (sampleTimer >= 0.25) {
+    sampleTimer = 0;
+    sampleTelemetry();
+    drawTelemetry();
+    drawHeatmap();
+    updateStatsText();
+    updateHint();
+  }
+
+  frames++;
+  fpsTimer += dt;
+  if (fpsTimer >= 1) { fps = Math.round(frames / fpsTimer); frames = 0; fpsTimer = 0; }
+
+  requestAnimationFrame(frame);
+}
+
+canvas.addEventListener('pointerdown', e => {
+  const rect = canvas.getBoundingClientRect();
+  const x = e.clientX - rect.left, y = e.clientY - rect.top;
+  let hit = null, best = 16;
+  nodes.forEach((layer, L) => layer.forEach((n, i) => {
+    const d = Math.hypot(n.x - x, n.y - y);
+    if (d < best) { best = d; hit = { L, i }; }
+  }));
+  selected = hit && selected && selected.L === hit.L && selected.i === hit.i ? null : hit;
+  updateHint();
+});
+
+window.addEventListener('resize', () => { layout(); drawTelemetry(); drawHeatmap(); });
+layout();
+drawTelemetry();
+drawHeatmap();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
